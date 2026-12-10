@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TicketTide — Event Ticketing System</title>
+  <link rel="stylesheet" href="/static/style.css?v=4" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">TT</div>
+      <div>
+        <h1>TicketTide</h1>
+        <p class="subtitle" id="dbStatus">Connecting to MSSQL...</p>
+      </div>
+    </div>
+
+    <div class="role-switcher" id="roleSwitcher">
+      <button class="role-pill active" data-role="customer">Customer</button>
+      <button class="role-pill" data-role="organizer">Organizer</button>
+    </div>
+
+    <div class="user-bar" id="contextBar">
+      <div id="customerContext" class="row-gap">
+        <label for="activeUserSelect">Customer</label>
+        <select id="activeUserSelect"></select>
+      </div>
+      <div id="organizerContext" class="row-gap hidden">
+        <label for="organizerSelect">Organizer</label>
+        <select id="organizerSelect"></select>
+      </div>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <nav class="tabs" id="mainTabs">
+      <button class="tab active" data-tab="events" data-roles="customer">Browse &amp; Book Events</button>
+      <button class="tab" data-tab="my-tickets" data-roles="customer">My Bookings &amp; Tickets</button>
+      <button class="tab hidden" data-tab="organizer" data-roles="organizer">Organizer Portal</button>
+    </nav>
+    <div class="db-user-chip" id="activeRoleChip">
+      MSSQL Context: <code>EXECUTE AS USER = 'demo_customer'</code>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- New Event Modal (Organizer only) -->
+  <div id="newEventModal" class="modal hidden">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header">
+        <h3>Create Event (<code>usp_CreateEvent</code>)</h3>
+        <button class="btn-icon" id="closeNewEventBtn">&times;</button>
+      </div>
+      <form id="newEventForm" class="stack">
+        <label>
+          Event Title
+          <input type="text" id="newEventTitle" required placeholder="e.g. Sufi Night Live" />
+        </label>
+        <div class="two-col" style="grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label>
+            Category
+            <input type="text" id="newEventCategory" required placeholder="Concert / Sports / Comedy" value="Concert" />
+          </label>
+          <label>
+            Event Date &amp; Time
+            <input type="datetime-local" id="newEventDate" required />
+          </label>
+        </div>
+        <div class="two-col" style="grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <label>
+            Organizer
+            <select id="newEventOrganizer"></select>
+          </label>
+          <label>
+            Venue
+            <select id="newEventVenue"></select>
+          </label>
+        </div>
+        <div class="stack">
+          <span style="font-size:0.86rem; font-weight:600;">Ticket Price per Venue Section (PKR)</span>
+          <div id="newEventSectionPrices" class="stack"></div>
+        </div>
+        <div class="row-end">
+          <button type="button" class="btn btn-ghost" id="cancelNewEventBtn">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create Event</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Payment Modal (Customer) -->
+  <div id="paymentModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Checkout Payment — Booking #<span id="payBookingId"></span></h3>
+        <button class="btn-icon" id="closePayModalBtn">&times;</button>
+      </div>
+      <div class="stack">
+        <div class="info-box">
+          <div><strong>Event:</strong> <span id="payEventTitle">-</span></div>
+          <div><strong>Amount Due:</strong> PKR <span id="payAmount">0</span></div>
+        </div>
+        <label>
+          Payment Method
+          <select id="payMethod">
+            <option value="Card">Card</option>
+            <option value="JazzCash">JazzCash</option>
+            <option value="Easypaisa">Easypaisa</option>
+            <option value="BankTransfer">BankTransfer</option>
+          </select>
+        </label>
+        <label>
+          Gateway Reference (optional)
+          <input type="text" id="payGatewayRef" placeholder="e.g. GW-2026-001" />
+        </label>
+        <div class="row-between">
+          <button type="button" class="btn btn-danger-outline" id="payFailBtn">Simulate Failed (0)</button>
+          <button type="button" class="btn btn-primary" id="paySuccessBtn">Pay &amp; Confirm (1)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- CUSTOMER TAB 1: EVENTS & SEAT MAP -->
+    <section id="tab-events" class="tab-panel active">
+      <div class="section-header">
+        <div>
+          <h2>Browse &amp; Book Events</h2>
+          <p class="muted">Running as <code>demo_customer</code> (<code>role_Customer</code>). Reads <code>vw_EventAvailability</code> &amp; <code>vw_EventSeatMap</code>.</p>
+        </div>
+        <button class="btn btn-ghost" id="refreshEventsBtn">Refresh</button>
+      </div>
+
+      <div id="eventCards" class="event-grid"></div>
+
+      <div id="eventWorkspace" class="workspace hidden">
+        <div class="seatmap-panel card">
+          <div class="card-header">
+            <div>
+              <h3 id="selectedEventTitle">Select an Event</h3>
+              <p class="muted" id="selectedEventMeta"></p>
+            </div>
+            <div class="legend">
+              <span class="legend-item"><span class="swatch available"></span> Available</span>
+              <span class="legend-item"><span class="swatch selected"></span> Selected</span>
+              <span class="legend-item"><span class="swatch mine"></span> Held by You</span>
+              <span class="legend-item"><span class="swatch held"></span> Held</span>
+              <span class="legend-item"><span class="swatch booked"></span> Booked</span>
+            </div>
+          </div>
+          <div class="stage-banner">STAGE / ARENA</div>
+          <div id="seatMapContainer" class="seat-sections"></div>
+        </div>
+
+        <aside class="side-panel">
+          <div class="card stack">
+            <h3>1. Hold Selected Seats</h3>
+            <p class="muted">Executes <code>usp_HoldSeats</code> (max 8 seats per hold).</p>
+            <div id="selectedSeatsSummary" class="summary-box">Click available seats on the map to select them.</div>
+            <label class="inline-field">
+              Hold Minutes (1–30)
+              <input type="number" id="holdMinutesInput" min="1" max="30" value="10" />
+            </label>
+            <button class="btn btn-primary" id="holdSeatsBtn" disabled>Hold Selected Seats</button>
+          </div>
+
+          <div class="card stack">
+            <h3>2. Create Booking</h3>
+            <p class="muted">Executes <code>usp_CreateBooking</code> to turn your held seats into a Pending booking.</p>
+            <div id="myHeldSeatsBox" class="summary-box">Hold seats in Step 1 to create a booking.</div>
+            <label class="inline-field">
+              Payment Window (1–30 min)
+              <input type="number" id="payWindowInput" min="1" max="30" value="10" />
+            </label>
+            <button class="btn btn-accent" id="createBookingBtn" disabled>Book Held Seats</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- CUSTOMER TAB 2: MY BOOKINGS & TICKETS -->
+    <section id="tab-my-tickets" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>My Bookings &amp; Tickets</h2>
+          <p class="muted">Running as <code>demo_customer</code> via <code>vw_CustomerTickets</code>, <code>usp_ProcessPayment</code>, <code>usp_CancelPendingBooking</code>, and <code>usp_CancelTicket</code>.</p>
+        </div>
+        <button class="btn btn-ghost" id="refreshMyDataBtn">Refresh</button>
+      </div>
+
+      <div class="card stack">
+        <h3>Bookings</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>BookingID</th>
+                <th>Event</th>
+                <th>Event Date</th>
+                <th>Status</th>
+                <th>Total</th>
+                <th>Active Tix</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="myBookingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card stack" style="margin-top: 1.25rem;">
+        <div class="row-between">
+          <h3>Tickets</h3>
+          <span class="muted">Refund policy (<code>fn_RefundPercent</code>): 48h+ = 100%, 24–48h = 50%, &lt;24h = 0%</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>TicketID</th>
+                <th>Event</th>
+                <th>Seat</th>
+                <th>Price</th>
+                <th>TicketCode</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="myTicketsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ORGANIZER TAB -->
+    <section id="tab-organizer" class="tab-panel">
+      <div class="section-header">
+        <div>
+          <h2>Organizer Portal</h2>
+          <p class="muted">Running as <code>demo_organizer</code> (<code>role_Organizer</code>). Executes <code>usp_CreateEvent</code>, <code>usp_OrganizerReport</code>, <code>vw_RefundReport</code>, and <code>usp_CancelEvent</code>.</p>
+        </div>
+        <div class="row-gap">
+          <button class="btn btn-primary" id="openNewEventBtn">+ New Event</button>
+          <button class="btn btn-ghost" id="refreshOrgBtn">Refresh</button>
+        </div>
+      </div>
+
+      <div id="orgKpis" class="kpi-grid"></div>
+
+      <div class="card stack" style="margin-top: 1.25rem;">
+        <h3>Per-Event Sales (<code>vw_OrganizerSales</code>)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Date</th>
+                <th>Status</th>
+                <th>Active</th>
+                <th>Occupancy</th>
+                <th>Gross</th>
+                <th>Refunds</th>
+                <th>Net</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="orgEventsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-top: 1.25rem;">
+        <div class="card stack">
+          <h3>Section Breakdown (<code>vw_SectionSales</code>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Event</th>
+                  <th>Section</th>
+                  <th>Booked / Total</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody id="orgSectionsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <h3>Refund Report (<code>vw_RefundReport</code>)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Event</th>
+                  <th>Customer</th>
+                  <th>Seat</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Reason</th>
+                </tr>
+              </thead>
+              <tbody id="orgRefundsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=4"></script>
+</body>
+</html>
