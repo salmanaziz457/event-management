@@ -82,5 +82,32 @@ BEGIN
 END;
 GO
 
-GRANT EXECUTE ON [dbo].[usp_CreateEvent] TO [role_Organizer];
+/* ==========================================================
+   PERMISSIONS
+   app.py runs each request as demo_customer or demo_organizer
+   (EXECUTE AS USER), so the roles need these grants.
+   Safe to run on an existing TicketTide database (keeps data).
+   Procedures reach the tables through ownership chaining,
+   so no direct table access is granted.
+   ========================================================== */
+-- Customer: browse events, hold/book/pay, view and cancel own tickets
+GRANT SELECT  ON [dbo].[vw_EventAvailability]     TO [role_Customer];
+GRANT SELECT  ON [dbo].[vw_EventSeatMap]          TO [role_Customer];
+GRANT SELECT  ON [dbo].[vw_CustomerTickets]       TO [role_Customer];
+GRANT EXECUTE ON [dbo].[usp_HoldSeats]            TO [role_Customer];
+GRANT EXECUTE ON [dbo].[usp_CreateBooking]        TO [role_Customer];
+GRANT EXECUTE ON [dbo].[usp_ProcessPayment]       TO [role_Customer];
+GRANT EXECUTE ON [dbo].[usp_CancelPendingBooking] TO [role_Customer];
+GRANT EXECUTE ON [dbo].[usp_CancelTicket]         TO [role_Customer];
+
+-- Organizer: browse events, create/cancel events, reports
+GRANT SELECT  ON [dbo].[vw_EventAvailability]     TO [role_Organizer];
+GRANT SELECT  ON [dbo].[vw_EventSeatMap]          TO [role_Organizer];
+GRANT SELECT  ON [dbo].[vw_OrganizerSales]        TO [role_Organizer];
+GRANT SELECT  ON [dbo].[vw_SectionSales]          TO [role_Organizer];
+GRANT SELECT  ON [dbo].[vw_RefundReport]          TO [role_Organizer];
+GRANT EXECUTE ON [dbo].[usp_CreateEvent]          TO [role_Organizer];
+GRANT EXECUTE ON [dbo].[usp_CancelEvent]          TO [role_Organizer];
+GRANT EXECUTE ON [dbo].[usp_OrganizerReport]      TO [role_Organizer];
+GRANT EXECUTE ON [dbo].[usp_ExpireHolds]          TO [role_Organizer];
 GO

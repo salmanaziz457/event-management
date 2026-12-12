@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "flask-app",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": ["-NoProfile", "-Command", "$env:MSSQL_DATABASE='TicketTide'; $env:PORT='5051'; python app.py"],
+      "port": 5051
+    }
+  ]
+}

@@ -1,6 +1,5 @@
 import datetime
 import decimal
-import decimal
 import json
 import os
 import re
@@ -115,10 +114,12 @@ def query_as_role(role: str | None, sql: str, params=()) -> list[dict]:
 
 
 def clean_sql_error(exc: Exception) -> tuple[str, int]:
-    msg = str(exc)
+    # pyodbc errors are (sqlstate, message); use the message, not the tuple's repr
+    msg = str(exc.args[1]) if len(exc.args) > 1 else str(exc)
     matches = re.findall(r"\[SQL Server\]([^\n\r]+)", msg)
     cleaned = matches[-1].strip() if matches else msg
-    cleaned = re.sub(r"\s*\(\d+\)\s*\(SQLExecDirectW\)$", "", cleaned)
+    # drop the trailing "(51041) (SQLExecDirectW)" error number and ODBC call name
+    cleaned = re.sub(r"\s*\(\d+\)\s*\(SQL\w+\)\W*$", "", cleaned)
     status = 403 if "permission was denied" in cleaned.lower() else 400
     return cleaned, status
 
